@@ -1,32 +1,32 @@
-# MoonPay React SDK Demo - Buy
+# MoonPay React SDK: Buy
 
-Demonstrates a **buy crypto** widget using [`@moonpay/moonpay-react`](https://www.npmjs.com/package/@moonpay/moonpay-react).
+Buy widget with [`@moonpay/moonpay-react`](https://www.npmjs.com/package/@moonpay/moonpay-react) 1.10.8 (the first version with `allowedIpAddress`).
 
-> **Disclaimer:** This is sample code for demo/testing purposes only. Never expose API keys in client-side code in production. See the security note in the [root README](../README.md).
+Two flows on one page:
 
-## Quick Start
+- **Buy:** the customer picks the amount in the widget.
+- **Instant buy:** the backend prefills a whole-number `baseCurrencyAmount`, `currencyCode`, the signed `walletAddress`, `email`, `externalCustomerId` and a fresh `externalTransactionId`, and the amount is locked, so the customer lands on payment.
 
-All commands are run from the **monorepo root** (not this directory).
+## Run it
+
+From the repo root:
 
 ```bash
-# 1. Install all dependencies (from repo root)
 npm install
-
-# 2. Configure environment variables
-cp server/.env.example server/.env   # add your MOONPAY_SECRET_KEY
-cp moonpay-react-buy/.env.example moonpay-react-buy/.env  # optional
-
-# 3. Start the shared signing server (port 5000)
+cp server/.env.example server/.env   # set your keys and DEMO_BUY_WALLET_ADDRESS
 npm run start:server
-
-# 4. Start this demo (port 3000)
-npm run start:react-buy
+npm run start:react-buy               # in a second terminal, port 3000
 ```
 
-## What This Demo Does
+`.env.example` here only holds UI defaults and the backend URL. The app needs no keys.
 
-- Renders the MoonPay buy widget inside a React app (Vite)
-- Sends widget URLs to the shared `server/` signing server for HMAC-SHA256 signing
-- Runs on **port 3000** (Vite dev server); signing server on **port 5000**
+## Where to look
 
-For full setup details, environment variables, and architecture, see the [root README](../README.md).
+- `src/MoonPayWidget.jsx`: fetches params from the backend, passes them to `MoonPayBuyWidget`, signs through `onUrlSignatureRequested`, handles events and shows errors.
+- `src/moonpayBackend.js`: the two backend calls.
+- `../server/`: what the backend checks before it signs. See the [root README](../README.md) for the full flow.
+
+Two details worth copying:
+
+- If signing fails, `onUrlSignatureRequested` returns `""` and the page shows an error. Do not throw from it: the SDK catches the error and shows the widget unsigned.
+- The widget is wrapped in `memo()` with stable props. The SDK re-creates the widget whenever its props object changes, which would otherwise happen on every render of the page.

@@ -1,32 +1,26 @@
-# MoonPay React SDK Demo - Sell
+# MoonPay React SDK: Sell
 
-Demonstrates a **sell crypto** widget using [`@moonpay/moonpay-react`](https://www.npmjs.com/package/@moonpay/moonpay-react).
+Sell widget with [`@moonpay/moonpay-react`](https://www.npmjs.com/package/@moonpay/moonpay-react) 1.10.8. The backend decides the crypto being sold (`baseCurrencyCode`) and the `refundWalletAddress`, and signs the URL only if they are unchanged.
 
-> **Disclaimer:** This is sample code for demo/testing purposes only. Never expose API keys in client-side code in production. See the security note in the [root README](../README.md).
+## Run it
 
-## Quick Start
-
-All commands are run from the **monorepo root** (not this directory).
+From the repo root:
 
 ```bash
-# 1. Install all dependencies (from repo root)
 npm install
-
-# 2. Configure environment variables
-cp server/.env.example server/.env   # add your MOONPAY_SECRET_KEY
-cp moonpay-react-sell/.env.example moonpay-react-sell/.env  # optional
-
-# 3. Start the shared signing server (port 5000)
+cp server/.env.example server/.env   # set your keys and DEMO_SELL_REFUND_WALLET_ADDRESS
 npm run start:server
-
-# 4. Start this demo (port 3000)
-npm run start:react-sell
+npm run start:react-sell              # in a second terminal, port 3000
 ```
 
-## What This Demo Does
+`.env.example` here only holds UI defaults and the backend URL. The app needs no keys.
 
-- Renders the MoonPay sell widget inside a React app (Vite)
-- Sends widget URLs to the shared `server/` signing server for HMAC-SHA256 signing
-- Runs on **port 3000** (Vite dev server); signing server on **port 5000**
+## Where to look
 
-For full setup details, environment variables, and architecture, see the [root README](../README.md).
+- `src/MoonPayWidget.jsx`: fetches params from the backend, passes them to `MoonPaySellWidget`, signs through `onUrlSignatureRequested`, handles events and shows errors.
+- `src/moonpayBackend.js`: the two backend calls.
+- `../server/`: what the backend checks before it signs. See the [root README](../README.md).
+
+IP matching (`allowedIpAddress`) is an on-ramp requirement and the React SDK has no such prop on the sell widget, so this demo does not send it.
+
+For a sell where your own wallet sends the crypto, see `../moonpay-react-sell-oninitiatedeposit`.

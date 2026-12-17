@@ -1,91 +1,106 @@
-import React, { useState } from "react";
+import React, { memo, useCallback, useMemo, useState } from "react";
 import { MoonPayBuyWidget, MoonPayProvider } from "@moonpay/moonpay-react";
+import { fetchSignature, fetchWidgetParams } from "./moonpayBackend";
 
-const MoonPayWidget = () => {
-  const [showWidget, setShowWidget] = useState(false);
+// UI-only defaults. Anything security-relevant (apiKey, currency, wallet, the
+// allowedIpAddress hash, and for instant buy the amount and customer details)
+// comes from the backend, which is the only place that can sign it.
+const UI_DEFAULTS = {
+  baseCurrencyCode: import.meta.env.VITE_BASE_CURRENCY_CODE || "usd",
+  baseCurrencyAmount: import.meta.env.VITE_BASE_CURRENCY_AMOUNT || "50", // Most currencies have a minimum of about $30
+  redirectURL: import.meta.env.VITE_REDIRECT_URL || window.location.origin,
+  // paymentMethod: "", // See the docs for the available payment methods
+};
 
-  const apiKey = import.meta.env.VITE_MOONPAY_API_KEY || "your_api_key";
+// --- Theme ---
+// Uncomment and pass `theme` (or `themeId` from the dashboard) to restyle the widget.
+// See: https://dev.moonpay.com/widget/on-ramp/customization
+// const theme = "dark";
 
-  // Called by the MoonPay SDK when it needs the widget URL signed.
-  // The SDK passes the full widget URL — we forward it to our backend
-  // which signs it with the secret key and returns the HMAC signature.
-  const handleGetSignature = async (url) => {
+// The SDK closes and re-creates the widget whenever its props object changes,
+// and React makes a new props object on every render. memo() plus stable props
+// keeps a single widget alive while the rest of the page re-renders.
+const BuyWidget = memo(function BuyWidget(props) {
+  return <MoonPayBuyWidget {...props} />;
+});
+
+// flow: "buy" lets the customer pick the amount in the widget.
+//       "instant-buy" opens with the amount, currency, wallet, email and
+//       order id already set by the backend, so the customer lands on payment.
+const MoonPayWidget = ({ flow = "buy", label = "Buy crypto" }) => {
+  const [widget, setWidget] = useState(null); // { environment, params } from the backend
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+  const [lastEvent, setLastEvent] = useState(null);
+
+  const open = async () => {
+    setError(null);
+    setLastEvent(null);
+    setLoading(true);
     try {
-      const signingServerUrl = import.meta.env.VITE_SIGNING_SERVER_URL || 'http://localhost:5000';
-      const response = await fetch(`${signingServerUrl}/sign-url?url=${encodeURIComponent(url)}`);
-      if (!response.ok) {
-        throw new Error(`Signing server returned ${response.status}`);
-      }
-      const { signature } = await response.json();
-      return signature;
-    } catch (error) {
-      console.error('Error fetching the signature:', error);
-      return '';
+      setWidget(await fetchWidgetParams(flow));
+    } catch (e) {
+      setError(`Could not load the widget: ${e.message}`);
+    } finally {
+      setLoading(false);
     }
   };
 
-  // --- Theme Customization ---
-  // Uncomment and modify to customize the widget appearance.
-  // See: https://docs.moonpay.com/docs/widget-customization
-  //
-  // const theme = {
-  //   colorPrimary: "#7B61FF",           // Primary accent color (buttons, links)
-  //   colorBackground: "#1A1A2E",        // Widget background color
-  //   colorText: "#FFFFFF",              // Primary text color
-  //   colorTextSecondary: "#A0A0B0",     // Secondary text color
-  //   borderRadius: 16,                  // Border radius in pixels
-  //   isDark: true,                      // Enable dark mode
-  // };
+  // Called by the SDK with the widget URL it built. If signing fails, show an
+  // error and return "": an empty signature tells the SDK not to show the
+  // widget. Do not throw here. The SDK catches the error and shows the widget
+  // unsigned, which MoonPay then rejects.
+  const signUrl = useCallback(async (url) => {
+    try {
+      return await fetchSignature(url);
+    } catch (e) {
+      setError(`Could not sign the widget URL: ${e.message}`);
+      setWidget(null);
+      return "";
+    }
+  }, []);
 
-  const configuration = {
-    apiKey,
-    defaultCurrencyCode: "eth",
-    baseCurrencyAmount: "50", // NOTE: Minimum for most currencies is ~$30 USD
-    walletAddress: "wallet_address", // To successfully prefill, address and defaultCurrencyCode must be from same chain.
-    redirectURL: "https://moonpay.com",
-    variant: "overlay",
-    lockAmount: true,
-    baseCurrencyCode: "usd",
-    //paymentMethod: "", // Refer to documentation for various payment methods
-    // theme,  // Uncomment to apply the theme object above
-    onUrlSignatureRequested: handleGetSignature,
+  // Widget events, for updating your UI. Do not treat them as proof of payment:
+  // confirm transactions from MoonPay webhooks on your backend.
+  // Handlers: https://dev.moonpay.com/widget/on-ramp/integration-methods/sdks/events
+  const onTransactionCreated = useCallback(async (transaction) => {
+    setLastEvent(`Transaction ${transaction.id} created (${transaction.status})`);
+  }, []);
+  const onTransactionCompleted = useCallback(async (transaction) => {
+    setLastEvent(`Transaction ${transaction.id} completed (${transaction.status})`);
+  }, []);
+  // Unmount on close so the next click fetches fresh params (and, for instant
+  // buy, a new order id).
+  const onClose = useCallback(async () => setWidget(null), []);
 
-    // --- Event Handlers ---
-    // Uncomment any of these to listen to widget lifecycle events.
-    // See: https://docs.moonpay.com/docs/sdk-events
-
-    // onTransactionCreated: (transaction) => {
-    //   console.log("Transaction created:", transaction);
-    // },
-    // onTransactionCompleted: (transaction) => {
-    //   console.log("Transaction completed:", transaction);
-    //   // e.g. update your UI, redirect the user, etc.
-    // },
-    // onTransactionFailed: (transaction) => {
-    //   console.error("Transaction failed:", transaction);
-    // },
-    // onCloseOverlay: () => {
-    //   console.log("Widget overlay closed");
-    //   setShowWidget(false);
-    // },
-  };
-
-  const handleButtonClick = () => {
-    setShowWidget(true);
-  };
+  const widgetProps = useMemo(() => {
+    if (!widget) return null;
+    return {
+      ...UI_DEFAULTS,
+      ...widget.params, // backend values win over UI defaults
+      lockAmount: flow === "instant-buy",
+      variant: "overlay",
+      // theme,
+      onUrlSignatureRequested: signUrl,
+      onTransactionCreated,
+      onTransactionCompleted,
+      onClose,
+    };
+  }, [widget, flow, signUrl, onTransactionCreated, onTransactionCompleted, onClose]);
 
   return (
-    <MoonPayProvider apiKey={apiKey}>
-      <div>
-        <h2>React SDK</h2>
-        <button onClick={handleButtonClick}>Show MoonPay Widget</button>
-        {showWidget && (
-          <div>
-            <MoonPayBuyWidget {...configuration} />
-          </div>
-        )}
-      </div>
-    </MoonPayProvider>
+    <div>
+      <button onClick={open} disabled={loading || Boolean(widget)}>
+        {loading ? "Loading..." : label}
+      </button>
+      {error && <p role="alert" className="error">{error}</p>}
+      {lastEvent && <p>{lastEvent}</p>}
+      {widgetProps && (
+        <MoonPayProvider apiKey={widgetProps.apiKey}>
+          <BuyWidget {...widgetProps} />
+        </MoonPayProvider>
+      )}
+    </div>
   );
 };
 
