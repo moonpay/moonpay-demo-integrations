@@ -1,34 +1,29 @@
-# MoonPay React SDK Demo - Sell with onInitiateDeposit
+# MoonPay React SDK: Sell with onInitiateDeposit
 
-Demonstrates a **sell crypto** widget using [`@moonpay/moonpay-react`](https://www.npmjs.com/package/@moonpay/moonpay-react) with the `onInitiateDeposit` callback and a hosted wallet page for MetaMask transaction signing.
+Sell widget where your wallet, not the customer, sends the crypto to MoonPay. When the customer confirms the sale, MoonPay calls `onInitiateDeposit`; your wallet starts the transfer and returns `{ depositId }`.
 
-> **Disclaimer:** This is sample code for demo/testing purposes only. Never expose API keys in client-side code in production. See the security note in the [root README](../README.md).
+- `react-widget-integration/`: the sell widget (port 3000).
+- `hosted-wallet-page/`: a stand-in for your wallet's approval screen that sends native ETH with MetaMask (port 3001).
 
-## Quick Start
+## Run it
 
-All commands are run from the **monorepo root** (not this directory).
+From the repo root:
 
 ```bash
-# 1. Install all dependencies (from repo root)
 npm install
-
-# 2. Configure environment variables
-cp server/.env.example server/.env   # add your MOONPAY_SECRET_KEY
-
-# 3. Start the shared signing server (port 5000)
+cp server/.env.example server/.env   # set your keys and DEMO_SELL_REFUND_WALLET_ADDRESS
 npm run start:server
-
-# 4. Start the sell widget (port 3000)
-npm run start:react-sell-deposit
-
-# 5. Start the hosted wallet page (port 3001) — in another terminal
-npm run start:wallet-page
+npm run start:react-sell-deposit      # second terminal, port 3000
+npm run start:wallet-page             # third terminal, port 3001
 ```
 
-## What This Demo Does
+## What is mocked
 
-- **react-widget-integration/**: React app with the MoonPay sell widget that uses the `onInitiateDeposit` callback to hand off crypto deposit signing to a hosted wallet page
-- **hosted-wallet-page/**: Standalone page that connects to MetaMask and signs the deposit transaction
-- Widget runs on **port 3000**, wallet page on **port 3001**, signing server on **port 5000**
+- **The deposit id.** `mockCreateDeposit()` in `react-widget-integration/src/MoonPayWidget.jsx` invents one. In a real integration your wallet backend creates the deposit and returns its own id.
+- **The wallet page reads the deposit from its URL.** A real wallet loads the deposit details from its backend, so a crafted link cannot send funds elsewhere.
+- **Native ETH only.** The wallet page refuses any other currency.
 
-For full setup details, environment variables, and architecture, see the [root README](../README.md).
+## Where to look
+
+- `onInitiateDeposit` in `react-widget-integration/src/MoonPayWidget.jsx`. Its props are listed in the [event properties docs](https://dev.moonpay.com/widget/on-ramp/integration-methods/sdks/event-properties). `cryptoCurrency` is an object, so use `cryptoCurrency.code`.
+- The widget is wrapped in `memo()` with stable props. Without that, updating page state inside `onInitiateDeposit` re-renders the page, and the SDK closes and re-creates the widget mid-flow.

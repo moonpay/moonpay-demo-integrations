@@ -1,31 +1,27 @@
-# MoonPay Web SDK Demo - Buy
+# MoonPay Web SDK: Buy
 
-Demonstrates a **buy crypto** widget using [`@moonpay/moonpay-js`](https://www.npmjs.com/package/@moonpay/moonpay-js) (vanilla JavaScript, loaded via CDN).
+Buy widget in plain JavaScript with [`@moonpay/moonpay-js`](https://www.npmjs.com/package/@moonpay/moonpay-js), served by Vite.
 
-> **Disclaimer:** This is sample code for demo/testing purposes only. Never expose API keys in client-side code in production. See the security note in the [root README](../README.md).
+## Run it
 
-## Quick Start
-
-All commands are run from the **monorepo root** (not this directory).
+From the repo root:
 
 ```bash
-# 1. Install all dependencies (from repo root)
 npm install
-
-# 2. Configure environment variables
-cp server/.env.example server/.env   # add your MOONPAY_SECRET_KEY
-
-# 3. Start the shared signing server (port 5000)
+cp server/.env.example server/.env   # set your keys and DEMO_BUY_WALLET_ADDRESS
 npm run start:server
-
-# 4. Start this demo (port 8080)
-npm run start:websdk-buy
+npm run start:websdk-buy              # in a second terminal, port 8080
 ```
 
-## What This Demo Does
+`.env.example` here only holds UI defaults and the backend URL. The page needs no keys.
 
-- Loads the MoonPay buy widget via the Web SDK (no framework required)
-- Sends widget URLs to the shared `server/` signing server for HMAC-SHA256 signing
-- Runs on **port 8080** (live-server); signing server on **port 5000**
+## Where to look
 
-For full setup details, environment variables, and architecture, see the [root README](../README.md).
+`index.js` has the whole flow in four steps:
+
+1. `POST /widget-params` returns `apiKey`, `currencyCode`, `walletAddress` and `allowedIpAddress` for this customer. The IP hash has to be in `params` before the URL is generated: `updateSignature()` cannot add it later.
+2. `moonPay({ flow, environment, variant, params, handlers })` creates the widget. Events go in the `handlers` object ([docs](https://dev.moonpay.com/widget/on-ramp/integration-methods/sdks/events)).
+3. `POST /sign-url` with `widget.generateUrlForSigning()`, then `widget.updateSignature(signature)`.
+4. `widget.show()`.
+
+Errors show on the page instead of only in the console. See the [root README](../README.md) for what the backend checks.

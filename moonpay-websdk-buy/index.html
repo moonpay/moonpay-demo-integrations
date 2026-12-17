@@ -6,12 +6,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#7814f5">
     <meta name="description" content="MoonPay On-Ramp - Web SDK Demo">
+    <style>.error { color: #b00020; }</style>
     <title>MoonPay On-Ramp - Web SDK</title>
 </head>
 <body>
     <main>
         <h1>MoonPay On-Ramp Integration - Web SDK</h1>
         <button id="startTransaction">Buy Crypto</button>
+        <p id="status" role="status" aria-live="polite"></p>
     </main>
 
     <script type="module" src="./index.js"></script>

@@ -3,10 +3,11 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Shared URL signing server for all MoonPay demo integrations",
+  "description": "Backend for the MoonPay widget demos: widget params, URL signing, IP matching, webhook verification",
   "main": "signUrl.mjs",
   "scripts": {
-    "start": "node signUrl.mjs"
+    "start": "node signUrl.mjs",
+    "test": "node --test"
   },
   "dependencies": {
     "cors": "2.8.5",

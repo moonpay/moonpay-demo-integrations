@@ -1,80 +1,89 @@
-import React, { useEffect, useState } from 'react';
+// Stand-in for your wallet's "approve this transfer" screen in the
+// onInitiateDeposit flow. It sends native ETH with MetaMask.
+//
+// DEMO SHORTCUT: this page reads the deposit details from its URL. A real wallet
+// loads them from its own backend (by deposit or transaction id), so a crafted
+// link cannot make the customer send funds somewhere else.
+import React, { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import Web3 from 'web3';
 
+// Where to send the customer when they are done (the widget app).
+const RETURN_URL = import.meta.env.VITE_RETURN_URL || 'http://localhost:3000';
+
 const App = () => {
   const [searchParams] = useSearchParams();
-  const [transactionDetails, setTransactionDetails] = useState(null);
   const [status, setStatus] = useState('');
+  const [error, setError] = useState('');
+  const [sending, setSending] = useState(false);
 
-  useEffect(() => {
-    const fetchTransactionDetails = () => {
-      const cryptoCode = searchParams.get('cryptoCode');
-      const amount = searchParams.get('amount');
-      const walletAddress = searchParams.get('walletAddress');
-      
+  const deposit = useMemo(() => ({
+    cryptoCode: searchParams.get('cryptoCode'),
+    amount: searchParams.get('amount'),
+    walletAddress: searchParams.get('walletAddress'),
+    transactionId: searchParams.get('transactionId'),
+  }), [searchParams]);
 
-      // Simulate fetching data or just use it from the URL
-      setTransactionDetails({ cryptoCode, amount, walletAddress });
-    };
-
-    fetchTransactionDetails();
-  }, [searchParams]);
+  const problem = !deposit.cryptoCode || !deposit.amount || !deposit.walletAddress
+    ? 'This link is missing the deposit details.'
+    : deposit.cryptoCode !== 'eth'
+      ? `This demo can only send native ETH, not ${deposit.cryptoCode}.`
+      : null;
 
   const handleSignTransaction = async () => {
-    if (typeof window.ethereum !== 'undefined') {
-      const web3 = new Web3(window.ethereum); // Web3 instance creation
+    if (typeof window.ethereum === 'undefined') {
+      setError('MetaMask is not installed.');
+      return;
+    }
+    setError('');
+    setSending(true);
+    try {
+      const web3 = new Web3(window.ethereum);
       await window.ethereum.request({ method: 'eth_requestAccounts' });
+      const [fromAddress] = await web3.eth.getAccounts();
 
-      const accounts = await web3.eth.getAccounts();
-      const fromAddress = accounts[0]; // User's MetaMask account
-
-      const { walletAddress, amount } = transactionDetails;
-      const amountInWei = web3.utils.toWei(Number(amount).toString(), 'ether')
-      
-      console.log("Original amount:", amount);
-      console.log("Amount in Wei:", amountInWei);
-      
-      const transactionParameters = {
-        to: walletAddress,
+      setStatus('Waiting for MetaMask...');
+      // web3 v4 resolves with the receipt, not the hash.
+      const receipt = await web3.eth.sendTransaction({
         from: fromAddress,
-        value: amountInWei, 
+        to: deposit.walletAddress,
+        value: web3.utils.toWei(deposit.amount, 'ether'),
         gas: '21000',
-      };
+      });
+      const txHash = receipt.transactionHash;
+      setStatus(`Deposit sent: ${txHash}`);
 
-      console.log("Wallet Address: " + walletAddress)
-      console.log("From Address: " + fromAddress)
-      console.log("Transaction Parameters:", transactionParameters);
-      //console.log("Amount in Wei: " + web3.utils.toWei(amount, 'ether'))
-
-      try {
-        const txHash = await web3.eth.sendTransaction(transactionParameters);
-        setStatus(`Transaction signed! Hash: ${txHash}`);
-
-        // Redirect back to the widget page with the txHash
-        window.location.href = `http://localhost:3001/?txHash=${txHash}`;
-      } catch (error) {
-        console.error('Transaction failed:', error);
-        setStatus('Operation failed! For the sake of this example, please check your console in devtools');
-      }
-    } else {
-      alert('MetaMask is not installed');
+      // Back to the widget app.
+      const back = new URL(RETURN_URL);
+      back.searchParams.set('txHash', txHash);
+      window.location.href = back.toString();
+    } catch (e) {
+      console.error('Transaction failed:', e);
+      setError(`Transaction failed: ${e.message}`);
+      setStatus('');
+    } finally {
+      setSending(false);
     }
   };
 
-  if (!transactionDetails) {
-    return <p>Loading transaction details...</p>;
-  }
-
   return (
-    <div>
-      <h1>Sign Transaction</h1>
-      <p><strong>Cryptocurrency:</strong> {transactionDetails.cryptoCode}</p>
-      <p><strong>Amount:</strong> {transactionDetails.amount}</p>
-      <p><strong>Wallet Address:</strong> {transactionDetails.walletAddress}</p>
-
-      <button onClick={handleSignTransaction}>Sign Transaction</button>
-      <p>{status}</p>
+    <div className="App">
+      <header className="App-header">
+        <h1>Approve deposit</h1>
+        {problem ? (
+          <p role="alert" className="error">{problem}</p>
+        ) : (
+          <>
+            <p><strong>Cryptocurrency:</strong> {deposit.cryptoCode.toUpperCase()}</p>
+            <p><strong>Amount:</strong> {deposit.amount}</p>
+            <p><strong>To (MoonPay deposit address):</strong> {deposit.walletAddress}</p>
+            {deposit.transactionId && <p><strong>MoonPay transaction:</strong> {deposit.transactionId}</p>}
+            <button onClick={handleSignTransaction} disabled={sending}>Send with MetaMask</button>
+          </>
+        )}
+        {status && <p>{status}</p>}
+        {error && <p role="alert" className="error">{error}</p>}
+      </header>
     </div>
   );
 };

@@ -21,9 +21,12 @@
     "start:react-sell-deposit": "npm start --workspace=moonpay-react-sell-oninitiatedeposit/react-widget-integration",
     "start:wallet-page": "npm start --workspace=moonpay-react-sell-oninitiatedeposit/hosted-wallet-page",
     "start:server": "npm start --workspace=server",
-    "build": "npm run build --workspace=moonpay-react-buy && npm run build --workspace=moonpay-react-sell && npm run build --workspace=moonpay-react-sell-oninitiatedeposit/react-widget-integration && npm run build --workspace=moonpay-react-sell-oninitiatedeposit/hosted-wallet-page",
-    "test": "npm test --workspaces --if-present",
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm test --workspace=server",
     "clean": "rm -rf node_modules dist */node_modules */dist moonpay-react-sell-oninitiatedeposit/*/node_modules moonpay-react-sell-oninitiatedeposit/*/dist",
     "dev": "npm run start:server"
+  },
+  "engines": {
+    "node": ">=20.19"
   }
 }

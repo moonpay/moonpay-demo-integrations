@@ -1,91 +1,88 @@
-// ─── Configuration ───────────────────────────────────────────
-// Update these values for your environment.
-// For local development, the defaults below should work out of the box.
-const SIGNING_SERVER_URL = 'http://localhost:5000';
-const MOONPAY_API_KEY = 'pk_test_your_api_key_here';
+// MoonPay buy widget with the Web SDK (@moonpay/moonpay-js), no framework.
+// Docs: https://dev.moonpay.com/widget/on-ramp/integration-methods/sdks/web
+import { loadMoonPay } from '@moonpay/moonpay-js';
+
+// ─── Configuration (.env, see .env.example) ──────────────────
+// Your backend (../server) holds the MoonPay keys, decides the security-relevant
+// params and signs the widget URL. This page only sets UI options.
+const BACKEND_URL = import.meta.env.VITE_SIGNING_SERVER_URL || 'http://localhost:5000';
+const UI_DEFAULTS = {
+    baseCurrencyCode: import.meta.env.VITE_BASE_CURRENCY_CODE || 'usd',
+    baseCurrencyAmount: import.meta.env.VITE_BASE_CURRENCY_AMOUNT || '50', // Most currencies have a minimum of about $30
+    redirectURL: import.meta.env.VITE_REDIRECT_URL || window.location.origin,
+};
 // ─────────────────────────────────────────────────────────────
 
-// Import MoonPay SDK from CDN
-import { loadMoonPay } from 'https://cdn.skypack.dev/@moonpay/moonpay-js';
+const button = document.getElementById('startTransaction');
+const statusLine = document.getElementById('status');
 
-document.getElementById('startTransaction').addEventListener('click', async () => {
-    
+function showStatus(message, isError = false) {
+    statusLine.textContent = message;
+    statusLine.className = isError ? 'error' : '';
+}
+
+async function postToBackend(path, body) {
+    const response = await fetch(`${BACKEND_URL}${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        // In a real app, send your session cookie or token so the backend knows
+        // which customer is asking.
+        body: JSON.stringify(body),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || `Backend returned ${response.status}`);
+    return data;
+}
+
+button.addEventListener('click', async () => {
+    button.disabled = true;
+    showStatus('Loading...');
+
     try {
-        // Load the MoonPay SDK
+        // 1. Ask the backend for this customer's params: apiKey, currencyCode,
+        //    walletAddress and allowedIpAddress (the IP matching hash). The hash
+        //    must be in `params` before the URL is generated: updateSignature()
+        //    cannot add it later.
+        const { environment, params } = await postToBackend('/widget-params', { flow: 'buy' });
+
+        // 2. Load the SDK and create the widget. Backend values win over UI defaults.
         const moonPay = await loadMoonPay();
-
-        if (!moonPay) {
-            console.error('Failed to load MoonPay SDK');
-            return;
-        }
-
-        // --- Theme Customization ---
-        // Uncomment and modify to customize the widget appearance.
-        // See: https://docs.moonpay.com/docs/widget-customization
-        //
-        // const theme = {
-        //     colorPrimary: "#7B61FF",
-        //     colorBackground: "#1A1A2E",
-        //     colorText: "#FFFFFF",
-        //     colorTextSecondary: "#A0A0B0",
-        //     borderRadius: 16,
-        //     isDark: true,
-        // };
-
-        // Initialize the MoonPay widget without signing the URL yet
-        const widget = moonPay?.({
-            flow: "buy",
-            environment: "sandbox", // Use "production" for live environments
-            variant: "overlay",
+        const widget = moonPay({
+            flow: 'buy',
+            environment, // "sandbox" for pk_test_ keys, "production" for pk_live_
+            variant: 'overlay',
             params: {
-                apiKey: MOONPAY_API_KEY,
-                currencyCode: 'eth',
-                walletAddress: 'wallet_address', // Ensure this matches the currencyCode chain
-                baseCurrencyCode: 'usd',
-                baseCurrencyAmount: 35,
-                redirectUrl: 'https://www.moonpay.com',
-                // theme: JSON.stringify(theme), // Uncomment to apply theme
+                ...UI_DEFAULTS,
+                ...params,
+                // theme: 'dark', // or themeId from the dashboard
+            },
+            // Widget events, for updating your UI. Do not treat them as proof of
+            // payment: confirm transactions from MoonPay webhooks on your backend.
+            // https://dev.moonpay.com/widget/on-ramp/integration-methods/sdks/events
+            handlers: {
+                async onTransactionCreated(transaction) {
+                    showStatus(`Transaction ${transaction.id} created (${transaction.status})`);
+                },
+                async onTransactionCompleted(transaction) {
+                    showStatus(`Transaction ${transaction.id} completed (${transaction.status})`);
+                },
+                async onClose() {
+                    button.disabled = false;
+                },
             },
         });
 
-        // Generate the widget URL, then send it to our backend for signing.
-        // MoonPay requires an HMAC-SHA256 signature to prevent client-side
-        // tampering with parameters like wallet addresses and amounts.
-        const urlForSignature = widget?.generateUrlForSigning();
-
-        // Send the URL to your backend for signing and fetch the signature
-        const signatureResponse = await fetch(`${SIGNING_SERVER_URL}/sign-url?url=${encodeURIComponent(urlForSignature)}`);
-
-        if (!signatureResponse.ok) {
-            throw new Error('Failed to fetch signature');
-        }
-
-        // Parse the response to get the signature
-        const { signature } = await signatureResponse.json();
-
-        // Update the widget with the signed URL
+        // 3. Have the backend sign the exact URL the SDK built. It refuses the
+        //    URL if the wallet, currency, apiKey or IP hash were changed.
+        const { signature } = await postToBackend('/sign-url', { url: widget.generateUrlForSigning() });
         widget.updateSignature(signature);
 
-        // Show the MoonPay widget
-        widget?.show();
-
-        // --- Event Handlers ---
-        // The Web SDK emits events you can listen to for transaction lifecycle updates.
-        // Uncomment any of these to handle widget events:
-        //
-        // widget?.addEventListener('transactionCreated', (transaction) => {
-        //     console.log('Transaction created:', transaction);
-        // });
-        //
-        // widget?.addEventListener('transactionCompleted', (transaction) => {
-        //     console.log('Transaction completed:', transaction);
-        // });
-        //
-        // widget?.addEventListener('transactionFailed', (transaction) => {
-        //     console.error('Transaction failed:', transaction);
-        // });
-
+        // 4. Show the widget.
+        widget.show();
+        showStatus('');
     } catch (error) {
-        console.error('Error initializing MoonPay widget:', error);
+        console.error('Error opening the MoonPay widget:', error);
+        showStatus(`Could not open the widget: ${error.message}`, true);
+        button.disabled = false;
     }
 });
